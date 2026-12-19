@@ -370,6 +370,7 @@ const Sound = (() => {
       case 'coin':   blip(880, 0.07, 'square', 0.16); setTimeout(() => blip(1320, 0.12, 'square', 0.14), 60); break;
       case 'bossHit':blip(140, 0.25, 'square', 0.28, 50); noise(0.22, 0.2, 900, 120); break;
       case 'select': blip(560, 0.06, 'square', 0.13); break;
+      case 'deny':   blip(240, 0.14, 'square', 0.15, 150); break;
       case 'splash': noise(0.35, 0.22, 2000, 220); break;
       case 'freeze': blip(900, 0.5, 'sine', 0.18, 1400); break;
       case 'win':    [72, 76, 79, 84, 88].forEach((n, i) => setTimeout(() => blip(NOTE(n), 0.30, 'square', 0.18), i * 120)); break;
@@ -617,13 +618,16 @@ function drawPuppy(c, e, t) {
   c.save();
   c.translate(e.x + e.w / 2, e.y + e.h);
   c.scale(e.face < 0 ? -1 : 1, 1);
-  const w = e.w, h = e.h, bounce = e.hopping ? Math.sin(t * 14) * 2 : 0;
+  const w = e.w, h = e.h, hopW = e.hopping ? Math.sin(t * 14) : 0, bounce = hopW * 2;
+  // little squash on each bound, pivoting at the paws
+  if (e.hopping) c.scale(1 - hopW * 0.035, 1 + hopW * 0.055);
 
-  // floppy ears behind the head
-  ell(c, -w * 0.34, -h * 0.72, 9, 13, -0.35, '#8a5a2b');
-  ell(c, w * 0.34, -h * 0.72, 9, 13, 0.35, '#8a5a2b');
-  ell(c, -w * 0.34, -h * 0.72, 5, 8, -0.35, '#6d4520');
-  ell(c, w * 0.34, -h * 0.72, 5, 8, 0.35, '#6d4520');
+  // floppy ears behind the head (they flap a little when the puppy hops)
+  const earWag = (e.hopping ? Math.sin(t * 14) * 0.2 : 0) + Math.sin(t * 2.2 + e.x * 0.01) * 0.04;
+  ell(c, -w * 0.34, -h * 0.72, 9, 13, -0.35 - earWag, '#8a5a2b');
+  ell(c, w * 0.34, -h * 0.72, 9, 13, 0.35 + earWag, '#8a5a2b');
+  ell(c, -w * 0.34, -h * 0.72, 5, 8, -0.35 - earWag, '#6d4520');
+  ell(c, w * 0.34, -h * 0.72, 5, 8, 0.35 + earWag, '#6d4520');
 
   // round cream head/body
   const g = c.createRadialGradient(-w * 0.15, -h * 0.75, 4, 0, -h * 0.55, w * 0.62);
@@ -822,7 +826,10 @@ function drawPlushBall(c, e, t, o) {
   c.translate(e.x + e.w / 2, e.y + e.h);
   c.scale(e.face < 0 ? -1 : 1, 1);
   const w = e.w, h = e.h;
-  const hop = e.hopping ? Math.abs(Math.sin(t * 10)) * 3 : 0;
+  const hopWave = e.hopping ? Math.sin(t * 10) : 0;
+  const hop = Math.abs(hopWave) * 3;
+  // little squash-and-stretch on each hop, pivoting at the feet
+  if (e.hopping) c.scale(1 - hopWave * 0.04, 1 + hopWave * 0.07);
   c.translate(0, -hop);
 
   // ears (monkey) go behind the body
@@ -833,10 +840,11 @@ function drawPlushBall(c, e, t, o) {
     ell(c, w * 0.40, -h * 0.76, 5.5, 7, 0.35, o.mask);
   }
 
-  // tiny flipper arms
+  // tiny flipper arms (monkey's hands are cream, turnips' are their body colour)
+  const hand = o.hand || o.dark, foot = o.foot || o.dark;
   const flap = Math.sin(t * 8 + e.x * 0.01) * 0.15;
-  ell(c, -w * 0.45, -h * 0.40, 6, 10, 0.35 + flap, o.dark);
-  ell(c, w * 0.45, -h * 0.40, 6, 10, -0.35 - flap, o.dark);
+  ell(c, -w * 0.45, -h * 0.40, 6, 10, 0.35 + flap, hand);
+  ell(c, w * 0.45, -h * 0.40, 6, 10, -0.35 - flap, hand);
 
   // round body
   const g = c.createRadialGradient(-w * 0.16, -h * 0.70, 4, 0, -h * 0.48, w * 0.56);
@@ -862,7 +870,7 @@ function drawPlushBall(c, e, t, o) {
   const ey = -h * 0.50;
   [-1, 1].forEach(s => {
     circ(c, s * w * 0.155, ey, 6.3, '#20263c');
-    circ(c, s * w * 0.155, ey, 4.3, '#3d5c8f');
+    circ(c, s * w * 0.155, ey, 4.3, o.iris || '#3d5c8f');
     starPath(c, s * w * 0.140, ey - 1.4, 3.1, 4, 0.35);
     c.fillStyle = '#ffffff'; c.fill();
     circ(c, s * w * 0.185, ey + 2.4, 1.2, 'rgba(255,255,255,.9)');
@@ -887,8 +895,8 @@ function drawPlushBall(c, e, t, o) {
   }
 
   // tiny feet
-  ell(c, -w * 0.16, -2, 6, 3.4, 0, o.dark);
-  ell(c, w * 0.16, -2, 6, 3.4, 0, o.dark);
+  ell(c, -w * 0.16, -2, 6, 3.4, 0, foot);
+  ell(c, w * 0.16, -2, 6, 3.4, 0, foot);
   c.restore();
   drawAccessory(c, e, t);
 }
@@ -898,7 +906,7 @@ function drawTurnip(c, e, t) {
   drawPlushBall(c, e, t, red ? {
     light: '#ff8f7f', body: '#e04343', dark: '#9e1c2b',
     mask: '#f8ecdf', maskEdge: '#e6d3c1', blush: '#ff9aa8',
-    beak: true, angry: true
+    beak: true, angry: true, foot: '#f6ead2'   // pale cream feet, like the plush
   } : {
     light: '#39405f', body: '#242b45', dark: '#12172a',
     mask: '#efe7d6', maskEdge: '#d9cdb6', blush: '#f2a0b5',
@@ -912,7 +920,8 @@ function drawMonkey(c, e, t) {
   drawPlushBall(c, e, t, {
     light: '#c4a5ee', body: '#9a6fd0', dark: '#6b45a3',
     mask: '#f4ecdc', maskEdge: '#e2d5c0', blush: '#f0a6c0',
-    beak: false, ears: true, angry: false
+    beak: false, ears: true, angry: false,
+    hand: '#f4ecdc', foot: '#f4ecdc', iris: '#6d4aa6'   // cream hands/feet, violet eyes
   });
 }
 
@@ -922,6 +931,12 @@ function drawPenguin(c, e, t) {
   c.translate(e.x + e.w / 2, e.y + e.h);
   c.scale(e.face < 0 ? -1 : 1, 1);
   const w = e.w, h = e.h;
+  // squash down before a hop, stretch while rising, flatten a touch on the way
+  // down - the same squash-and-stretch language Fin uses
+  const crouch = clamp((e.hopWind || 0) / 0.16, 0, 1);
+  const rise = clamp(-(e.vy || 0) / 700, 0, 1);
+  const fall = clamp((e.vy || 0) / 900, 0, 1);
+  c.scale(1 + crouch * 0.10 - rise * 0.06 + fall * 0.03, 1 - crouch * 0.13 + rise * 0.10 - fall * 0.05);
   const waddle = Math.sin(t * 6) * 0.05;
   c.rotate(waddle);
 
@@ -1059,13 +1074,17 @@ function drawBasketball(c, e, t) {
   const bc = -h * 0.58;          // middle of the ball
   const br = w * 0.43;           // ball radius
 
-  // thin grey legs with red sneakers (the plush wears real shoes)
-  fillRR(c, -17, -30, 7, 30, 3.5, '#9aa0aa');
-  fillRR(c, 10, -30, 7, 30, 3.5, '#9aa0aa');
-  fillRR(c, -25, -11, 22, 11, 5, '#e63b3b');
-  fillRR(c, 3, -11, 22, 11, 5, '#e63b3b');
-  fillRR(c, -25, -4, 22, 5, 2.5, '#f7f7f7');
-  fillRR(c, 3, -4, 22, 5, 2.5, '#f7f7f7');
+  // thin grey legs with white socks and red sneakers, like the plush.
+  // when the ball is rolling, the legs scissor back and forth
+  const stride = (e.onGround ? clamp(Math.abs(e.vx || 0) / 100, 0, 1) : 0) * Math.sin(t * 14) * 4;
+  [-1, 1].forEach(side => {
+    const lx = side < 0 ? -17 : 10, sx = side < 0 ? -25 : 3, dx = side * stride;
+    fillRR(c, lx + dx, -30, 7, 30, 3.5, '#9aa0aa');
+    fillRR(c, lx - 2 + dx, -18, 11, 8, 3, '#f2f4f7');                   // white sock
+    fillRR(c, sx + dx, -11, 22, 11, 5, '#e63b3b');
+    fillRR(c, sx + dx, -4, 22, 5, 2.5, '#f7f7f7');                      // white sole
+    fillRR(c, (side < 0 ? sx : sx + 15) + dx, -10, 7, 6, 3, '#ffffff'); // white toe cap
+  });
 
   // ball, spinning as it moves
   c.save();
@@ -1273,11 +1292,11 @@ function drawBossStage(c, p, t) {
       c.arc(146, -96, 46, Math.PI + i * 0.5236, Math.PI + (i + 1) * 0.5236);
       c.closePath(); c.fill();
     }
-    circ(c, 128, -16, 19, '#4f8f38');
-    circ(c, 164, -12, 15, '#3f7a2c');
+    circ(c, 127, -19, 24, '#4f8f38');
+    circ(c, 167, -14, 19, '#3f7a2c');
     // dark stripes, so they read as watermelons and not green balls
     c.strokeStyle = '#2e6b21'; c.lineWidth = 2.5;
-    [[128, -16, 19], [164, -12, 15]].forEach(([mx, my, mr]) => {
+    [[127, -19, 24], [167, -14, 19]].forEach(([mx, my, mr]) => {
       for (let i = -1; i <= 1; i++) {
         c.beginPath();
         c.ellipse(mx, my, mr * 0.42, mr, 0, -Math.PI / 2, Math.PI / 2);
@@ -2060,8 +2079,8 @@ function buildBeach() {
     .forEach(([x, acc]) => L.enemies.push(enemy('bee', x, { y: L.groundY - 230 - (x % 3) * 26, acc })));
   [[1600, 'shovel'], [2300, 'shades'], [3450, 'hat'], [4800, 'shades'], [5900, 'hat']]
     .forEach(([x, acc]) => L.enemies.push(enemy('blackTurnip', x, { y: L.groundY - 46, acc })));
-  // two pillboxes: a low bee over a puppy, on the sandbar squeeze and on the
-  // long walk to the boss
+  // two pillboxes: a low bee over a puppy near the start and on the walk to
+  // the boss (the sandbar squeeze has its own hazards)
   [[1320], [4380]].forEach(([x]) => L.enemies.push(enemy('bee', x + 26, { y: L.groundY - 130 })));
   [[1150, 'hat'], [2900, 'shovel'], [4200, 'shades'], [5650, 'hat'], [6700, 'bucket']]
     .forEach(([x, acc]) => L.enemies.push(enemy('redTurnip', x, { y: L.groundY - 46, acc })));
@@ -2087,7 +2106,7 @@ const game = {
   particles: [], coconuts: [], shockwaves: [], shake: 0, flash: 0,
   score: 0, levelScore: 0, collectedKeys: null,
   bossTip: 0, toast: '', toastT: 0, deathReason: 'fall', pitTip: false,
-  menu: { index: 0, level: 0, diff: 1 }
+  menu: { index: 0, level: 0, diff: 1, note: '', noteT: 0 }
 };
 let player = null;
 const cam = { x: 0, shake: 0 };
@@ -2098,6 +2117,7 @@ function makePlayer(L) {
     onGround: false, facing: 1, anim: 'idle', animT: 0, squash: 1,
     coyoteT: 0, jumpBuf: 0, invuln: 0, climbing: false, onSlide: false,
     dropT: 0,   // while this is counting down, thin platforms stop catching him
+    ladderLock: false,   // true right after a ladder hop, until the climb key is let go
     sink: 0, frozen: 0, dead: false, spin: 0, rideT: 0, spinA: 0
   };
 }
@@ -2269,6 +2289,7 @@ function killPlayer(reason) {
   game.state = 'dead';
   game.deadTimer = 0;
   game.shake = 14;
+  game.toast = ''; game.toastT = 0;   // drop the hazard tip so it can't sit under the OOPS panel
   Sound.sfx(reason === 'ice' ? 'freeze' : reason === 'water' || reason === 'puddle' ? 'splash' : 'hurt');
   burst(player.x + player.w / 2, player.y + player.h / 2, 22,
     reason === 'ice' ? ['#bfe9ff', '#ffffff', '#8fd4f2'] : ['#ffffff', '#ffd0d0'], { up: 150, max: 340, lifeMax: 1.1 });
@@ -2289,9 +2310,12 @@ function updatePlayer(dt) {
   if (Input.jumpPressed) p.jumpBuf = CFG.jumpBuffer;
 
   // ---- ladders ----
+  // after a hop off the ladder, Fin stays free until the climb key is released,
+  // otherwise holding UP/DOWN would yank him straight back onto the rungs
+  if (p.ladderLock && !Input.up && !Input.down) p.ladderLock = false;
   const lad = L.ladders.find(l =>
     p.x + p.w > l.x - 4 && p.x < l.x + l.w + 4 && p.y + p.h > l.yTop && p.y < l.yBottom);
-  if (!p.climbing && lad && (Input.up || Input.down) && !p.onSlide) {
+  if (!p.climbing && !p.ladderLock && lad && (Input.up || Input.down) && !p.onSlide) {
     p.climbing = true; p.vx = 0; p.vy = 0;
     p.x = lad.x + lad.w / 2 - p.w / 2;
   }
@@ -2310,7 +2334,12 @@ function updatePlayer(dt) {
         p.onGround = true;
       }
       if (p.y > lad.yBottom - p.h) p.y = lad.yBottom - p.h;
-      if (Input.jumpPressed) { p.climbing = false; p.vy = -520; }
+      if (Input.jumpPressed) {
+        // hop off the ladder: use our own hop instead of the ground jump
+        p.climbing = false; p.vy = -520;
+        p.jumpBuf = 0; p.coyoteT = 0; p.onGround = false;
+        p.ladderLock = true;
+      }
       if (p.climbing) return;
     }
   }
@@ -2733,10 +2762,17 @@ function updateBoss(dt) {
     collide(b, dt, L.solids);
     if (b.hitWall) b.face *= -1;
     b.slideT = (b.slideT || 2.2) - dt;
+    // before she leaps she squashes down for a moment, so the hop has a
+    // readable wind-up instead of yanking her off the floor
     if (b.slideT <= 0) {
-      b.vy = -620; b.slideT = last ? 1.7 : 2.6;
-      game.shake = 4;
-      Sound.sfx('jump');
+      b.hopWind = (b.hopWind || 0) + dt;
+      if (b.hopWind >= 0.16) {
+        b.vy = -620; b.slideT = last ? 1.7 : 2.6; b.hopWind = 0;
+        game.shake = 4;
+        Sound.sfx('jump');
+      }
+    } else {
+      b.hopWind = 0;
     }
 
   } else if (b.type === 'basketball' && b.stun <= 0) {
@@ -3512,6 +3548,24 @@ function drawPitContents(L, pit) {
       const hh = 2 + (Math.sin(x * 0.8) + 1) * 1.6;
       ctx.fillRect(x, gY - 1, 9, hh);
     }
+    // rounded turf lobes curling in over the two top corners, so the gap has
+    // soft grassy edges instead of a ruler-straight lip
+    ctx.fillStyle = '#4e9538';
+    ctx.beginPath(); ctx.ellipse(pit.x0 + 1, gY + 3, 16, 8, -0.22, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(pit.x1 - 1, gY + 3, 16, 8, 0.22, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#7fc45a';
+    ctx.beginPath(); ctx.ellipse(pit.x0 + 4, gY - 1, 12, 5.5, -0.18, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(pit.x1 - 4, gY - 1, 12, 5.5, 0.18, 0, TAU); ctx.fill();
+    // a couple of roots dangling down the inner walls
+    ctx.strokeStyle = 'rgba(92,62,34,.85)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    [[pit.x0 + 11, 1], [pit.x1 - 11, -1]].forEach(([rx, dir]) => {
+      ctx.beginPath();
+      ctx.moveTo(rx, gY + 5);
+      ctx.quadraticCurveTo(rx + dir * 9, gY + 22, rx + dir * 2, gY + 38);
+      ctx.moveTo(rx + dir * 4, gY + 17);
+      ctx.quadraticCurveTo(rx + dir * 11, gY + 25, rx + dir * 14, gY + 31);
+      ctx.stroke();
+    });
   }
 }
 
@@ -4089,9 +4143,19 @@ function drawHUD() {
   }
   ctx.restore();
   // level name (on its own dark pill so bright clouds can't wash it out)
-  // on touch screens the pause button lives in the top-right corner, so the
-  // pill slides left a little to keep out of its way
-  const hudRight = IS_TOUCH ? 96 : 24;
+  // on touch screens the pause button lives in the top-right corner. Measure
+  // where that button really sits on this screen and slide the pill left of
+  // it, so the two never overlap even when the window is letterboxed.
+  let hudRight = 24;
+  if (IS_TOUCH) {
+    hudRight = 96;
+    const tp = document.getElementById('tpause');
+    const tr = tp && tp.getBoundingClientRect();
+    if (tr && tr.width > 0) {
+      const pauseLeft = (tr.left * view.dpr - view.ox) / view.scale;   // in 1280x720 units
+      hudRight = clamp(CFG.W - pauseLeft + 12, 24, 420);
+    }
+  }
   ctx.save();
   fillRR(ctx, CFG.W - hudRight - 306, 16, 306, 66, 18, 'rgba(10,20,36,.30)');
   ctx.font = 'bold 22px "Trebuchet MS", sans-serif';
@@ -4113,7 +4177,10 @@ function drawHUD() {
     fillRR(ctx, bx - 6, by - 6, bw + 12, 34, 12, 'rgba(15,22,35,.55)');
     fillRR(ctx, bx, by, bw, 22, 8, 'rgba(255,255,255,.18)');
     const hpFrac = b.hp / CFG.bossHp;
-    fillRR(ctx, bx + 2, by + 2, (bw - 4) * hpFrac, 18, 6, '#ff6b7f');
+    // each boss gets its own colour on the health bar, so the bar itself
+    // tells you who you are fighting
+    const barCol = { boomer: '#5fcf6e', penguin: '#4fb6f0', basketball: '#ff9a3d', bear: '#8fe0c8' }[b.type] || '#ff6b7f';
+    fillRR(ctx, bx + 2, by + 2, (bw - 4) * hpFrac, 18, 6, barCol);
     fillRR(ctx, bx + 2, by + 2, (bw - 4) * hpFrac, 8, 5, 'rgba(255,255,255,.25)');
     ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
     ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
@@ -4142,18 +4209,8 @@ function drawHUD() {
     ctx.restore();
   }
 
-  // mute / sound toast
-  if (game.toastT > 0) {
-    const a = Math.min(1, game.toastT);
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
-    const tw = Math.max(160, ctx.measureText(game.toast).width + 44);
-    fillRR(ctx, CFG.W / 2 - tw / 2, 136, tw, 30, 15, 'rgba(12,22,38,.72)');
-    ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-    ctx.fillText(game.toast, CFG.W / 2, 156);
-    ctx.restore();
-  }
+  // mute / sound toast (hidden while the OOPS panel is up)
+  if (game.state !== 'dead') drawToast();
 
   // hints
   if (game.time - (game.levelStart || 0) < 5 && game.state === 'playing') {
@@ -4190,6 +4247,20 @@ function bossName(t) {
 }
 
 /* --------------------------- overlays ----------------------------- */
+function drawToast(y) {
+  if (game.toastT <= 0 || !game.toast) return;
+  const a = Math.min(1, game.toastT);
+  const ty = y === undefined ? 136 : y;
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
+  const tw = Math.max(160, ctx.measureText(game.toast).width + 44);
+  fillRR(ctx, CFG.W / 2 - tw / 2, ty, tw, 30, 15, 'rgba(12,22,38,.72)');
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+  ctx.fillText(game.toast, CFG.W / 2, ty + 20);
+  ctx.restore();
+}
+
 function drawDead() {
   const a = clamp(game.deadTimer / 0.5, 0, 1);
   ctx.fillStyle = 'rgba(10,16,28,' + (0.45 * a) + ')';
@@ -4292,7 +4363,7 @@ function drawClear() {
   ctx.fillText(game.level.name + ' cleared!', CFG.W / 2, CFG.H / 2 + 30);
   ctx.font = 'bold 20px "Trebuchet MS", sans-serif';
   ctx.fillStyle = '#ffe9a8';
-  ctx.fillText('★  ' + game.levelScore + ' treasures found   ·   ' + game.score + ' total', CFG.W / 2, CFG.H / 2 + 62);
+  ctx.fillText('★  ' + game.levelScore + ' of ' + game.level.pickups.length + ' treasures   ·   ' + game.score + ' total', CFG.W / 2, CFG.H / 2 + 62);
   ctx.font = 'bold 22px "Trebuchet MS", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,' + (0.65 + Math.sin(game.clearTimer * 5) * 0.25) + ')';
   ctx.fillText(game.levelIndex < 3
@@ -4491,9 +4562,11 @@ function drawTitle() {
   ctx.font = 'bold 18px "Trebuchet MS", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,.95)';
   ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 8;
-  ctx.fillText(IS_TOUCH
+  const noteOn = game.menu.noteT > 0 && game.menu.note;
+  if (noteOn) ctx.fillStyle = '#ffe08a';
+  ctx.fillText(noteOn ? game.menu.note : (IS_TOUCH
     ? 'Tap PLAY to start   ·   tap ◀ ▶ to change   ·   tap a level number'
-    : '↑ ↓ choose   ·   ← → change   ·   ENTER play   ·   M music', 640, 676);
+    : '↑ ↓ choose   ·   ← → change   ·   ENTER play   ·   M music'), 640, 676);
   ctx.font = '15px "Trebuchet MS", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,.75)';
   ctx.fillText('Easy = 5 hearts   ·   Normal = 3 hearts   ·   Hard = 1 heart', 640, 700);
@@ -4513,6 +4586,7 @@ function cycleDiff(dir) {
 function startGame(index) {
   game.difficulty = game.menu.diff;
   game.unlocked = Math.max(game.unlocked, 1);
+  game.menu.note = ''; game.menu.noteT = 0;
   game.score = 0;
   game.levelScore = 0;
   game.collectedKeys = new Set();
@@ -4522,6 +4596,7 @@ function startGame(index) {
 
 function updateTitle(dt) {
   const m = game.menu;
+  if (m.noteT > 0) m.noteT -= dt;
   if (!Sound.muted) Sound.play('menu');
   if (Input.hit('up')) { m.index = (m.index + 2) % 3; Sound.sfx('select'); }
   if (Input.hit('down')) { m.index = (m.index + 1) % 3; Sound.sfx('select'); }
@@ -4558,6 +4633,12 @@ function handleMenuClick(x, y) {
           if (r.act.indexOf('pick') === 0) {
             const idx = parseInt(r.act.slice(4), 10);
             if (idx < game.unlocked) { game.menu.level = idx; game.menu.index = 1; Sound.sfx('select'); }
+            else {
+              // tapping a padlock should answer, not stay silent
+              Sound.sfx('deny');
+              game.menu.note = 'Clear ' + LEVEL_NAMES[game.unlocked - 1] + ' to unlock Level ' + (game.unlocked + 1) + '!';
+              game.menu.noteT = 2.6;
+            }
             return;
           }
       }
@@ -4570,6 +4651,7 @@ canvas.addEventListener('pointerdown', e => {
   const p = toLogical(e.clientX, e.clientY);
   if (game.state === 'title') handleMenuClick(p.x, p.y);
   else if (game.state === 'clear' && game.clearTimer > 0.8) nextLevel();
+  else if (game.state === 'dead' && game.deadTimer > 0.4) game.deadTimer = 2;   // tap to skip the wait
   else if (game.state === 'victory' && game.clearTimer > 1) { game.state = 'title'; Sound.play('menu'); }
   else if (game.state === 'paused') {
     if (IS_TOUCH && game.pauseRects) {
@@ -4592,7 +4674,7 @@ function render() {
     render._lastState = game.state;
     document.body.classList.toggle('playing', game.state === 'playing');
   }
-  if (game.state === 'title') { drawTitle(); return; }
+  if (game.state === 'title') { drawTitle(); drawToast(284); return; }
   drawScene();
   drawHUD();
 
