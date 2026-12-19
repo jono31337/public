@@ -22,6 +22,13 @@
      without letting go of left/right. Big enough to hit while running. */
   #tdown  { left:70px; bottom:92px; width:76px; height:76px; font-size:24px; line-height:68px; opacity:.72; }
   #tjump  { right:12px; width:92px; }
+  /* CLIMB sits above the jump button and only appears when Fin is at a ladder */
+  #tclimb {
+    right:12px; bottom:92px; width:92px; height:60px;
+    font-size:15px; line-height:54px; font-weight:bold; letter-spacing:1px;
+    opacity:0; pointer-events:none;
+  }
+  body.ladder-near #tclimb { opacity:.85; pointer-events:auto; }
   #tpause {
     right:10px; top:84px; bottom:auto; width:58px; height:58px;
     border-radius:18px; font-size:20px; line-height:52px;
@@ -50,6 +57,7 @@
 <div class="tbtn" id="tright">&#9654;</div>
 <div class="tbtn" id="tdown">&#9660;</div>
 <div class="tbtn" id="tjump">&#9650;</div>
+<div class="tbtn" id="tclimb">CLIMB</div>
 <div class="tbtn" id="tpause">&#10074;&#10074;</div>
 <script>
 /* =====================================================================
@@ -258,6 +266,7 @@ function bindButton(id, onDown, onUp) {
 bindButton('tleft', () => Input.left = true, () => Input.left = false);
 bindButton('tright', () => Input.right = true, () => Input.right = false);
 bindButton('tdown', () => Input.down = true, () => Input.down = false);
+bindButton('tclimb', () => Input.up = true, () => Input.up = false);
 bindButton('tjump', () => { Input.jumpHeld = true; Input.jumpPressed = true; Input.pressed.jump = true; },
                      () => Input.jumpHeld = false);
 bindButton('tpause', () => {
@@ -1075,8 +1084,9 @@ function drawBasketball(c, e, t) {
   const br = w * 0.43;           // ball radius
 
   // thin grey legs with white socks and red sneakers, like the plush.
-  // when the ball is rolling, the legs scissor back and forth
-  const stride = (e.onGround ? clamp(Math.abs(e.vx || 0) / 100, 0, 1) : 0) * Math.sin(t * 14) * 4;
+  // when the ball is rolling, the legs scissor back and forth (the ball only
+  // touches the floor for a frame per bounce, so drive this from its speed)
+  const stride = clamp(Math.abs(e.vx || 0) / 100, 0, 1) * Math.sin(t * 14) * 4;
   [-1, 1].forEach(side => {
     const lx = side < 0 ? -17 : 10, sx = side < 0 ? -25 : 3, dx = side * stride;
     fillRR(c, lx + dx, -30, 7, 30, 3.5, '#9aa0aa');
@@ -1096,9 +1106,16 @@ function drawBasketball(c, e, t) {
   g.addColorStop(0, '#ffab5e'); g.addColorStop(0.75, '#e8792c'); g.addColorStop(1, '#b9531c');
   circ(c, 0, bc, br, g);
 
-  // black seams, kept above the face and clipped to the ball
+  // black seams, clipped to the ball but kept out of an oval around the face
+  // (the face stays upright while the ball spins, so the oval is un-rotated)
   c.save();
-  c.beginPath(); c.arc(0, bc, br, 0, TAU); c.clip();
+  c.beginPath();
+  c.arc(0, bc, br, 0, TAU);
+  c.save();
+  c.translate(0, bc); c.rotate(-(e.rot || 0)); c.translate(0, -bc);
+  c.ellipse(0, bc + h * 0.075, 23, 20, 0, 0, TAU);
+  c.restore();
+  c.clip('evenodd');
   c.strokeStyle = '#2a1b12'; c.lineWidth = 3;
   c.beginPath(); c.moveTo(-br, bc - h * 0.20); c.quadraticCurveTo(0, bc - h * 0.26, br, bc - h * 0.20); c.stroke();
   c.beginPath(); c.moveTo(0, bc - br); c.lineTo(0, bc - h * 0.24); c.stroke();
@@ -1161,22 +1178,50 @@ function drawBlueBear(c, e, t) {
   circ(c, -w * 0.185, -h * 0.655, 1.5, '#ffffff');
   circ(c, w * 0.155, -h * 0.655, 1.5, '#ffffff');
 
-  // swatting arms, with a wind-up before the paw comes down
+  // swatting arms. At rest they hang by the belly. The wind-up lifts both
+  // paws high, then the swat sweeps them outward to the full 150 px reach the
+  // hit test uses - and a curved trail shows exactly how far the swipe goes.
   const wind = e.swatWind || 0;            // 0..1, rises before a swat
   const follow = (e.swatFollow || 0) / 0.22;   // 1 right after the paw lands, 0 once it settles
-  const swat = Math.sin(t * (e.swatting ? 12 : 3)) * (e.swatting ? 0.85 : 0.15);
-  c.save();
-  c.translate(-w * 0.38, -h * 0.52);
-  c.rotate(-0.5 + swat - wind * 1.15 + follow * 0.42);
-  fillRR(c, -11, -8, 22, 46, 11, '#a9d2cb');
-  ell(c, 0, 40, 12, 11, 0, '#e8f2ee');
-  c.restore();
-  c.save();
-  c.translate(w * 0.38, -h * 0.52);
-  c.rotate(0.5 - swat + wind * 1.15 - follow * 0.42);
-  fillRR(c, -11, -8, 22, 46, 11, '#a9d2cb');
-  ell(c, 0, 40, 12, 11, 0, '#e8f2ee');
-  c.restore();
+  const swatDur = e.swatDur || 0.45;
+  const swatP = e.swatting ? clamp(1 - (e.swatT || 0) / swatDur, 0, 1) : 0;
+  let ang;                                 // 0 = straight down, positive = out to the side
+  if (e.swatting) {
+    const ease = 1 - (1 - swatP) * (1 - swatP);   // fast outward swing, then settle
+    ang = 2.35 - ease * 1.45;              // raised high -> swept out (0.9)
+  } else if (wind > 0) {
+    ang = -0.35 + wind * 2.70;             // idle -> raised high (wind-up)
+  } else if (follow > 0) {
+    ang = -0.35 + follow * 1.25;           // swept out -> relax back to idle
+  } else {
+    ang = -0.35 + Math.sin(t * 3) * 0.08;
+  }
+  const shx = w * 0.38, shy = -h * 0.52;
+  if (e.swatting) {
+    // three curved motion arcs. The outer one reaches shoulder (53) + 94 + 3
+    // = 150 px from the bear's centre, matching the attack's real reach.
+    c.save();
+    c.lineCap = 'round';
+    [[62, 4, 0.32], [78, 5, 0.46], [94, 6, 0.58]].forEach(([r, lw, al]) => {
+      c.strokeStyle = 'rgba(255,255,255,' + (al * (1 - swatP * 0.45)).toFixed(3) + ')';
+      c.lineWidth = lw;
+      c.beginPath();
+      c.arc(-shx, shy, r, Math.PI / 2 + 2.35, Math.PI / 2 + ang, true);
+      c.stroke();
+      c.beginPath();
+      c.arc(shx, shy, r, Math.PI / 2 - 2.35, Math.PI / 2 - ang, false);
+      c.stroke();
+    });
+    c.restore();
+  }
+  [-1, 1].forEach(side => {
+    c.save();
+    c.translate(side * shx, shy);
+    c.rotate(-side * ang);
+    fillRR(c, -11, -8, 22, 46, 11, '#a9d2cb');
+    ell(c, 0, 40, 12, 11, 0, '#e8f2ee');
+    c.restore();
+  });
   c.restore();
 }
 
@@ -1517,6 +1562,7 @@ function drawProp(c, p, L, t) {
     }
     case 'hammy': {
       // Hammy the calico hamster plush, just sitting around being cute
+      const near = player && Math.abs((player.x + player.w / 2) - p.x) < 190;
       c.save();
       c.translate(0, -18);
       c.beginPath(); c.ellipse(0, 0, 20, 18, 0, 0, TAU);
@@ -1533,16 +1579,22 @@ function drawProp(c, p, L, t) {
       // cream face and tiny pink nose
       ell(c, 0, 3, 10, 8.5, 0, '#fdf8ef');
       ell(c, 0, -2, 2.6, 1.9, 0, '#e88fa3');
-      circ(c, -7, -8, 2.6, '#1a1614');
-      circ(c, 7, -8, 2.6, '#1a1614');
-      circ(c, -6.1, -8.9, 0.9, '#ffffff');
-      circ(c, 7.9, -8.9, 0.9, '#ffffff');
+      // Hammy blinks now and then when Fin is close
+      if (near && (game.time % 3.4) > 3.2) {
+        ell(c, -7, -8, 2.8, 0.8, 0, '#1a1614');
+        ell(c, 7, -8, 2.8, 0.8, 0, '#1a1614');
+      } else {
+        circ(c, -7, -8, 2.6, '#1a1614');
+        circ(c, 7, -8, 2.6, '#1a1614');
+        circ(c, -6.1, -8.9, 0.9, '#ffffff');
+        circ(c, 7.9, -8.9, 0.9, '#ffffff');
+      }
       // little pink feet
       ell(c, -8, 17, 5, 3, 0, '#e8b7b7');
       ell(c, 8, 17, 5, 3, 0, '#e8b7b7');
       c.restore();
       // a tiny "hi!" so you actually notice the cameo when you walk past
-      if (player && Math.abs((player.x + player.w / 2) - p.x) < 190) {
+      if (near) {
         const bob = Math.sin(game.time * 3) * 2;
         c.save();
         c.translate(0, -46 + bob);
@@ -2001,6 +2053,10 @@ function buildCity() {
   // little surprise instead of a quiet walk-off
   L.enemies.push(enemy('monkey', 3890, { y: L.groundY - 54 }));
   L.enemies.push(enemy('monkey', 5210, { y: L.groundY - 54 }));
+  // the turnip twins patrol the city too, so Rainy City has its full cast
+  [[260, 'blackTurnip'], [1360, 'redTurnip'], [1850, 'blackTurnip'],
+   [2640, 'redTurnip'], [4440, 'redTurnip'], [5760, 'blackTurnip']]
+    .forEach(([x, type]) => L.enemies.push(enemy(type, x, { y: L.groundY - 46 })));
   // two pillboxes: a bee hovering low over a monkey
   [[1150], [4600]].forEach(([x]) => L.enemies.push(enemy('bee', x + 26, { y: L.groundY - 130 })));
   // Sharky lurks in three puddles
@@ -2155,6 +2211,7 @@ function resetLevel(index) {
   cam.x = 0;
   game.levelStart = game.time;
   game.playerMoved = false;
+  game.graceStart = 0;
   game.pitTip = false;
   game.state = 'playing';
   Sound.play(L.theme.music);
@@ -2302,6 +2359,7 @@ function updatePlayer(dt) {
   // the first time Fin is told to move, the level really begins
   if (!game.playerMoved && (Input.left || Input.right || Input.jumpPressed || Input.up || Input.down)) {
     game.playerMoved = true;
+    game.graceStart = game.time;   // the 7 s calm starts now, not when the level loaded
   }
   if (p.invuln > 0) p.invuln -= dt;
   if (p.escapeT > 0) p.escapeT -= dt;
@@ -2571,7 +2629,7 @@ function updateEnemies(dt) {
   // hurt while they read the controls hint. Enemies also stay asleep until
   // Fin first moves, so an idle player can never be hit.
   const grace = 7;
-  const calming = !game.playerMoved || game.time - (game.levelStart || 0) < grace;
+  const calming = !game.playerMoved || game.time - (game.graceStart || 0) < grace;
   for (const e of L.enemies) {
     if (!e.alive) { e.deadT = (e.deadT || 0) + dt; e.y += 260 * dt; e.t += dt; continue; }
     if (e.squash && Math.abs(e.squash - 1) > 0.01) e.squash += (1 - e.squash) * Math.min(1, dt * 9);
@@ -2590,11 +2648,12 @@ function updateEnemies(dt) {
     switch (e.type) {
       case 'puppy': {
         walkEnemy(e, dt, 78 * CFG.enemySpeed);
-        e.hopping = false;
+        e.hopping = Math.abs(e.vx) > 8;   // bounce and ear flaps while actually walking
         break;
       }
       case 'blackTurnip': {
         walkEnemy(e, dt, 62 * CFG.enemySpeed);
+        e.hopping = Math.abs(e.vx) > 8;   // little waddle hop so its feet don't just slide
         break;
       }
       case 'redTurnip': {
@@ -2616,9 +2675,11 @@ function updateEnemies(dt) {
       }
       case 'monkey': {
         walkEnemy(e, dt, 70 * CFG.enemySpeed);
+        if (e.onGround) e.hopping = false;
         e.hopT = (e.hopT || 1.6) - dt;
         if (e.onGround && e.hopT <= 0 && Math.abs(player.x - e.x) < 420) {
           e.vy = -560; e.vx = (player.x > e.x ? 1 : -1) * 120; e.hopT = 2.1;
+          e.hopping = true;   // drives the hop squash in drawPlushBall
         }
         break;
       }
@@ -2804,6 +2865,7 @@ function updateBoss(dt) {
     // rear back for a moment, then swat: the pose tells you when it's coming.
     // On the last hit the warning is shorter.
     const wind = last ? 0.30 : 0.45;
+    b.swatDur = wind;   // the drawing code reads this to time the outward swipe
     b.swatWind = b.swatT > wind && b.swatT < 0.95 ? 1 - (b.swatT - wind) / (0.95 - wind) : 0;
     b.swatting = b.swatT < wind;
     if (b.swatT <= 0) { b.swatT = last ? 1.6 : 2.2; Sound.sfx('hurt'); }
@@ -3868,23 +3930,20 @@ function drawScene() {
   ctx.save();
   ctx.translate(-cam.x + shakeX, shakeY);
 
+  // Tall scenery (trees, buildings, arena landmarks) goes BEHIND the ground
+  // and platforms, so a tree can never hide a step or an awning.
+  const tall = p => p.type === 'tree' || p.type === 'pine' || p.type === 'parktree' ||
+    p.type === 'palm' || p.type === 'building' || p.type === 'bossStage';
+  for (const p of L.props) if (tall(p)) drawProp(ctx, p, L, game.time);
+
   // pits behind the ground
   for (const pit of L.pits) drawPitContents(L, pit);
 
-  // solids
+  // solids (platforms always draw in front of the scenery)
   for (const s of L.solids) drawSolid(L, s);
 
-  // props behind characters
-  for (const p of L.props) {
-    if (p.type === 'tree' || p.type === 'pine' || p.type === 'parktree' || p.type === 'palm' || p.type === 'building' || p.type === 'bossStage') {
-      drawProp(ctx, p, L, game.time);
-    }
-  }
-  for (const p of L.props) {
-    if (!(p.type === 'tree' || p.type === 'pine' || p.type === 'parktree' || p.type === 'palm' || p.type === 'building' || p.type === 'bossStage')) {
-      drawProp(ctx, p, L, game.time);
-    }
-  }
+  // shorter props in front of the ground
+  for (const p of L.props) if (!tall(p)) drawProp(ctx, p, L, game.time);
   for (const l of L.ladders) drawLadder(L, l);
   for (const s of L.slides) drawSlide(L, s);
   for (const sp of L.spins) drawSpin(L, sp);
@@ -3893,7 +3952,7 @@ function drawScene() {
   if (L.pickups) for (const pk of L.pickups) drawPickup(ctx, pk, L, game.time);
 
   // ladders are drawn before the player; enemies first
-  const sleepy = !game.playerMoved || game.time - (game.levelStart || 0) < 7;
+  const sleepy = !game.playerMoved || game.time - (game.graceStart || 0) < 7;
   for (const e of L.enemies) {
     if (!e.alive && (e.deadT || 0) > 0.7) continue;
     if (e.deadT > 0 && e.y > L.groundY + 60) continue;
@@ -4183,8 +4242,13 @@ function drawHUD() {
     fillRR(ctx, bx + 2, by + 2, (bw - 4) * hpFrac, 18, 6, barCol);
     fillRR(ctx, bx + 2, by + 2, (bw - 4) * hpFrac, 8, 5, 'rgba(255,255,255,.25)');
     ctx.font = 'bold 15px "Trebuchet MS", sans-serif';
-    ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-    ctx.fillText(bossName(b.type) + '   ' + '❤'.repeat(Math.max(0, b.hp)), CFG.W / 2, by + 17);
+    ctx.textAlign = 'center';
+    const barLabel = bossName(b.type) + '   ' + '❤'.repeat(Math.max(0, b.hp));
+    ctx.lineJoin = 'round'; ctx.lineWidth = 3.5;
+    ctx.strokeStyle = 'rgba(12,20,34,.72)';
+    ctx.strokeText(barLabel, CFG.W / 2, by + 17);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(barLabel, CFG.W / 2, by + 17);
     ctx.restore();
   }
 
@@ -4363,12 +4427,12 @@ function drawClear() {
   ctx.fillText(game.level.name + ' cleared!', CFG.W / 2, CFG.H / 2 + 30);
   ctx.font = 'bold 20px "Trebuchet MS", sans-serif';
   ctx.fillStyle = '#ffe9a8';
-  ctx.fillText('★  ' + game.levelScore + ' of ' + game.level.pickups.length + ' treasures   ·   ' + game.score + ' total', CFG.W / 2, CFG.H / 2 + 62);
+  ctx.fillText('★  ' + game.levelScore + ' of ' + game.level.pickups.length + ' treasures   ·   ' + game.score + ' total', CFG.W / 2, CFG.H / 2 + 58);
   ctx.font = 'bold 22px "Trebuchet MS", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,' + (0.65 + Math.sin(game.clearTimer * 5) * 0.25) + ')';
   ctx.fillText(game.levelIndex < 3
     ? (IS_TOUCH ? 'Tap to play ' + LEVEL_NAMES[game.levelIndex + 1] : 'Press ENTER for ' + LEVEL_NAMES[game.levelIndex + 1])
-    : (IS_TOUCH ? 'Tap to finish' : 'Press ENTER to finish'), CFG.W / 2, CFG.H / 2 + 86);
+    : (IS_TOUCH ? 'Tap to finish' : 'Press ENTER to finish'), CFG.W / 2, CFG.H / 2 + 96);
   ctx.restore();
 }
 
@@ -4469,15 +4533,22 @@ function drawTitle() {
   ctx.restore();
 
   // --- Fin mascot ---
+  // drawn at his real 36x46 size inside one uniform scale, so his eyes, fins
+  // and legs grow with his body just like they do in the game
   const demo = {
-    x: 960, y: 398, w: 118, h: 150, facing: -1, anim: 'idle',
+    x: 0, y: 0, w: 36, h: 46, facing: -1, anim: 'idle',
     animT: game.time, squash: 1, onGround: true, vx: 0, invuln: 0, frozen: 0
   };
-  shadowEllipse(ctx, demo.x + demo.w / 2, demo.y + demo.h + 3, 74, 0.26);
+  const mascotX = 1019, mascotBottom = 548;
+  shadowEllipse(ctx, mascotX, mascotBottom + 3, 74, 0.26);
   // gentle hop
   const hop = Math.abs(Math.sin(game.time * 1.6)) * -10;
-  demo.y += hop;
+  ctx.save();
+  ctx.translate(mascotX, mascotBottom + hop);
+  ctx.scale(3.26, 3.26);
+  ctx.translate(-18, -46);
   drawFin(ctx, demo, game.time);
+  ctx.restore();
 
   // --- menu panel ---
   const px = 300, py = 320, pw = 420;
@@ -4673,6 +4744,15 @@ function render() {
   if (render._lastState !== game.state) {
     render._lastState = game.state;
     document.body.classList.toggle('playing', game.state === 'playing');
+  }
+  // the touch CLIMB button only shows when Fin is near a ladder (or still holding it)
+  const atLadder = game.state === 'playing' && player && game.level && game.level.ladders.some(l =>
+    player.x + player.w > l.x - 24 && player.x < l.x + l.w + 24 &&
+    player.y + player.h > l.yTop + 6 && player.y < l.yBottom + 30);
+  const showClimb = IS_TOUCH && game.state === 'playing' && (atLadder || Input.up);
+  if (render._showClimb !== showClimb) {
+    render._showClimb = showClimb;
+    document.body.classList.toggle('ladder-near', showClimb);
   }
   if (game.state === 'title') { drawTitle(); drawToast(284); return; }
   drawScene();
